@@ -1,3 +1,8 @@
+---
+name: elixir-update-deps
+description: Update all outdated dependencies in an Elixir project, handling both safe updates and breaking changes with mix hex.outdated, changelog review, and verification. Use when the user asks to update or upgrade Elixir/Hex dependencies.
+---
+
 # Update Elixir Dependencies
 
 Update all outdated dependencies in this Elixir project, handling both safe updates and breaking changes.
