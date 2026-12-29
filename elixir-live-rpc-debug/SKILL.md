@@ -7,7 +7,7 @@ description: Debug and investigate concrete issues on a running Elixir/Erlang no
 
 Use the repository’s **existing** RPC entrypoint to investigate a **user-specified** issue on a **running** node (local or remote). Do not start a fresh VM for investigation—`rpc` evaluates on the live system.
 
-Companion skill for **creating** scripts: [elixir-run-rpc](../elixir-run-rpc/SKILL.md).
+Companion skill for **creating** scripts: [elixir-run-rpc](../elixir-run-rpc/SKILL.md). For full **Diode Drive** live health reviews (VM, ETS/LiveView, sync loops, canisters, SQLite, chain flapping, and logs), use [diode-drive-live-review](../diode-drive-live-review/SKILL.md).
 
 ## Investigation workflow
 
