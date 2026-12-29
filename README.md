@@ -6,6 +6,7 @@ Collection of Elixir and general engineering skills for AI coding agents (Cursor
 
 ### Elixir
 
+- [diode-drive-live-review](diode-drive-live-review/SKILL.md) — Deep empirical live review of a running Diode Drive instance (`scripts/live_audit`, `scripts/remote_rpc`, logs, SQLite, ETS/LiveView, sync & chain health).
 - [elixir-cyclic-dependencies](elixir-cyclic-dependencies/SKILL.md) — Detects and removes cyclic compile-time dependencies using `mix xref` with minimal code changes (Elixir 1.19+).
 - [elixir-live-rpc-debug](elixir-live-rpc-debug/SKILL.md) — Investigates issues on a running Elixir/Erlang node using read-only live RPC checks (`run rpc`, `remsh rpc`, `scripts/rpc`, or `bin/app rpc`).
 - [elixir-mix-lint](elixir-mix-lint/SKILL.md) — Adds Credo, Dialyxir, Dialyzer PLT layout, and `mix lint` / `mix lint:quick` aliases to an Elixir project.
@@ -15,6 +16,7 @@ Collection of Elixir and general engineering skills for AI coding agents (Cursor
 
 ### Workflow & Engineering
 
+- [adversarial-pr-review](adversarial-pr-review/SKILL.md) — Runs fresh-context adversarial subagent PR reviews (dual-lens for high-risk PRs, proof-of-audit ledger), empirically validates findings, and fixes them with tests.
 - [autoresearch](autoresearch/SKILL.md) — Constraint-driven autonomous iteration loop (modify, verify, keep/discard, repeat).
 - [babysit](babysit/SKILL.md) — Autonomously babysits a PR until CI is green and review/Bugbot findings are validated and resolved.
 - [branch-code-review](branch-code-review/SKILL.md) — Reviews branch/PR changes for correctness and alignment against project guidelines.

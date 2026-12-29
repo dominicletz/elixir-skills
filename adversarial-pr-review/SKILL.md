@@ -37,9 +37,15 @@ Ensure every target PR receives an independent, adversarial code review from a f
      gh pr list --state open --json number,title,url,headRefName,headRefOid,baseRefName,isDraft
      ```
    - **Local branch fallback (no PR):** Diff `origin/<base>...HEAD` and include uncommitted changes (`git diff HEAD`) if present.
-2. Check review currency for each PR:
-   - Inspect existing PR comments/reviews for a recorded `Reviewed commit: <sha>` marker.
-   - Any PR without an adversarial review, or whose current `headRefOid` differs from its last reviewed SHA, requires review.
+2. Check review currency and collect existing review feedback for each PR:
+   - Fetch existing PR comments, reviews, and inline review threads (human reviewers, Bugbot, and CI review bots):
+     ```bash
+     gh pr view <number> --json comments,reviews
+     gh api repos/{owner}/{repo}/pulls/<number>/comments
+     ```
+   - Check for a recorded `Reviewed commit: <sha>` marker. Any PR without an adversarial review, or whose current `headRefOid` differs from its last reviewed SHA, requires review.
+   - Treat unresolved or partially-addressed existing comments/reviews as factual inputs for Step 2 and verify each empirically (no blind acceptance, no silent drops).
+   - **Live telemetry feedback loop:** When a PR touches hot runtime paths (sync loops, ETS/caches, LiveView handlers/templates, SQLite queries, canisters, chain monitors), note any relevant findings from `scripts/live_audit` / `diode-drive-live-review` to cross-check against the diff.
 3. Isolate multi-PR work:
    - Check `git status -sb` to confirm a clean working tree before switching branches.
    - For multiple PRs, use `git worktree` (preferred) or clean sequential branch checkouts so edits never bleed across PRs.
@@ -48,6 +54,15 @@ Ensure every target PR receives an independent, adversarial code review from a f
 
 Spawn **one new fresh-context subagent per PR** (use a read-only/research subagent type when the harness supports it). For multiple independent PRs, launch them in parallel.
 
+### Risk-Triggered Dual-Lens Review
+
+For high-risk PRs — **>200 changed LOC** or touching **sync/state machines, ETS/caches, SQLite queries/migrations, LiveView/templates, or concurrency/pools** — spawn **2 parallel fresh-context subagents** on the PR:
+
+- **Lens A — Correctness, Concurrency, Lifecycle & Security:** Focus on checklist items 1–6 (logic/edge cases, races/cleanup, authz/data integrity, contracts, error handling, test adequacy).
+- **Lens B — Scale, Convergence, Query Plans & Runtime Performance:** Focus on checklist items 6–9 (caller amplification, non-terminating retries/dirty legacy state, `EXPLAIN QUERY PLAN`/indexes, resource fan-out, UI-thread blocking I/O, and production-cardinality tests).
+
+Deduplicate overlapping findings before Step 3 validation.
+
 ### Subagent Brief
 
 Provide only unbiased, factual context—**omit author explanations, rationalizations, or prior conclusions**:
@@ -55,6 +70,7 @@ Provide only unbiased, factual context—**omit author explanations, rationaliza
 - Repository path
 - PR number, title, body, and linked issue (if any)
 - Base ref and head ref / `headRefOid`
+- Existing PR comments, reviews, and inline review threads (human reviewers, Bugbot, and CI review bots) — presented as factual input to verify, build on, and check for unresolved or partially-addressed issues (strip any author rationalizations or "won't fix" excuses)
 - Explicit instruction to inspect the full diff **and** surrounding files, callers, callees, tests, and any project guidelines (`AGENTS.md`, `CLAUDE.md`, etc., if present)
 
 ### Adversarial Checklist
@@ -67,6 +83,9 @@ Instruct the subagent to actively try to break the change across:
 4. **Contracts & regressions:** Broken callers, API/schema incompatibilities, false assumptions about callee behavior (read callee source directly rather than guessing).
 5. **Error handling & failure modes:** Swallowed errors, unhandled exceptions or crashes, missing rollbacks or compensation on failure.
 6. **Test adequacy:** Missing coverage on risky paths, tautological assertions, or over-mocked tests that bypass the changed behavior.
+7. **Performance, complexity & caller amplification:** Whenever a PR changes the time or memory complexity of a function (e.g., O(1) -> O(N), full ETS/DB scan, map/list copy), **grep ALL callers across the repo** and inspect loops, `Enum.map`, LiveView `render`/`handle_info`, and hot GenServers. Check state and socket assign sizes at realistic production cardinality (e.g., 3,000 peers, 50,000 files, 40 zones).
+8. **Retry, poll & sync convergence (non-termination) & dirty legacy state:** For every periodic, debounced, or event-driven worker path returning `:ok` (no-op), `false`, or `{:error, _}`, trace the next tick and prove that persisted state advances, bounded backoff/max-retry applies, or failure is terminal. Explicitly test split sources of truth (index/listing vs. payload/disk) and pre-existing dirty/legacy state (dual-case files on case-sensitive OS, malformed legacy rows).
+9. **Query plans, resource fan-out & UI-thread blocking I/O:** Require `EXPLAIN QUERY PLAN` / covering index checks for new or modified SQL on growing tables (no full `SCAN` on `IN (SELECT ...)`, `JOIN`, or `WHERE` expressions). Flag unbounded per-item fan-out (`Task.start`, `Debouncer.immediate`, HTTP/RPC) into shared pools (Finch, DB, rate-limited RPCs). Trace helpers invoked from templates, `render`, `mount`, or event handlers for hidden synchronous DB, ETS-scan, disk, or network I/O.
 
 ### Required Output Format
 
@@ -79,7 +98,12 @@ Require each finding to include:
 - **Evidence:** Observed code references (callers, callees, invariants)
 - **Suggested verification:** How to reproduce or test the claim
 
-If no findings are identified, require the subagent to list the high-risk paths and invariants it audited.
+**Mandatory Proof-of-Audit Evidence Ledger** (required in every review, **even when reporting zero findings**):
+
+- **(a) Modified public functions whose cost or semantics changed:** list each function -> all callers grepped & max loop/hot-path nesting checked.
+- **(b) Retry / poll / early-return branches:** list each `:ok` / `false` / `{:error, _}` branch -> exact convergence mechanism (state advance, bounded backoff/cap, or terminal state).
+- **(c) New or modified SQL:** list each query -> index / `EXPLAIN QUERY PLAN` verified (or `N/A`).
+- **(d) UI / template helpers touched:** list each helper reachable from templates/`render`/`mount`/`handle_event` -> verified zero synchronous DB/ETS-scan/disk/network I/O (or `N/A`).
 
 ## Step 3: Empirically Validate Every Finding
 
@@ -97,6 +121,7 @@ Evaluate every finding returned by the subagent before changing code:
 1. Work on the PR's branch (or its dedicated worktree). Never commit directly to `main` or `master`.
 2. Fix each confirmed finding at its root cause without unrelated refactors or scope creep.
 3. Add or update regression tests for every confirmed `Blocker` and `Major` finding (and any behavioral `Minor` bug). Confirm the test catches the bug (fails without the fix when practical) and passes with the fix.
+   - **Production-cardinality & dirty-state tests:** For performance, fan-out, query-plan, and sync-loop fixes, write realistic scale or dirty-state fixtures (e.g., thousands of ETS rows, 40+ batched items, dual-case files on disk/DB, malformed legacy rows, stale listing vs. older decrypted payload) rather than 2-item happy-path mocks.
 4. Run the repository's relevant tests, compiler/typechecker, and linter/formatter locally until passing. Do not commit or push untested edits.
 5. Commit with a clear summary of the addressed findings. When operating on remote PRs, push to the PR branch unless the user asked for local-only changes (avoid force-pushing unless explicitly requested).
 
@@ -123,3 +148,5 @@ Provide a concise report per PR:
   | F2 | Minor | ... | false positive | guarded by `<file:line>` |
 
 Include `Reviewed commit: <sha>` in the summary so future runs can track review currency. For GitHub PRs, offer to post (or post when explicitly requested) the summary and disposition table as a PR comment via `gh pr comment --body-file -`.
+
+- **Post-merge live telemetry feedback loop:** When fixes target hot paths, sync loops, or UI stalls observed in production/local nodes, re-run `scripts/live_audit --target <prefix>` (per `diode-drive-live-review`) once deployed to verify the real-world red flags drop.
